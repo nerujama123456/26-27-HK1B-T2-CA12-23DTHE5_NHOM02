@@ -1,4 +1,4 @@
-# NetBeans & Java build artifacts
+# Java / NetBeans build artifacts
 build/
 dist/
 nbproject/private/
@@ -8,9 +8,16 @@ nbproject/private/
 *.ear
 *.log
 
-# IDE / OS files
+# Local database / credentials / temp files
+users.db
+users.db.tmp
+*.jks
+*.part
+test_*.bin
+
+# IDE metadata
 .idea/
-*.iml
 .vscode/
+*.iml
 .DS_Store
 Thumbs.db
