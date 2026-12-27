@@ -1,0 +1,16 @@
+# NetBeans & Java build artifacts
+build/
+dist/
+nbproject/private/
+*.class
+*.jar
+*.war
+*.ear
+*.log
+
+# IDE / OS files
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
