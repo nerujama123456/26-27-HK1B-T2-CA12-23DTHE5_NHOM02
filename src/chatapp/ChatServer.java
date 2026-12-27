@@ -7,8 +7,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * May chu Chat va dieu phoi yeu cau truyen file 1-1 (Control Channel - cong 5000).
- * Phien ban Dot 1 (v1.0-mvp): Chua tich hop kiem tra toan ven SHA-256.
+ * May chu Chat va dieu phoi yeu cau truyen file 1-1 kem ma SHA-256 (Control Channel - cong 5000).
+ * Phien ban Dot 2 (v2.0-final): Hoan thien tich hop SHA-256.
  * @author Phung Van Hieu (2280600974) - 22DTHH3 (Nhom 02)
  */
 public class ChatServer {
@@ -98,7 +98,7 @@ public class ChatServer {
         }
 
         private void handleCommand(String line) {
-            String[] parts = line.split("\\|", 4);
+            String[] parts = line.split("\\|", 5);
             String cmd = parts[0];
 
             switch (cmd) {
@@ -124,8 +124,8 @@ public class ChatServer {
                     break;
                 }
                 case "FILE_REQ": {
-                    // FILE_REQ|receiver|fileName|fileSize
-                    if (parts.length < 4) return;
+                    // FILE_REQ|receiver|fileName|fileSize|sha256
+                    if (parts.length < 5) return;
                     String receiver = parts[1];
                     String fileName = parts[2];
                     long fileSize;
@@ -139,6 +139,7 @@ public class ChatServer {
                         this.send("SYS|Kich thuoc file khong hop le.");
                         return;
                     }
+                    String sha256 = parts[4];
 
                     ClientHandler target = clients.get(receiver);
                     if (target == null) {
@@ -146,7 +147,7 @@ public class ChatServer {
                         return;
                     }
                     String transferId = relayManager.createSession(username, receiver, fileName, fileSize);
-                    target.send("FILE_OFFER|" + username + "|" + fileName + "|" + fileSize + "|" + transferId);
+                    target.send("FILE_OFFER|" + username + "|" + fileName + "|" + fileSize + "|" + transferId + "|" + sha256);
                     this.send("SYS|Da gui yeu cau truyen file '" + fileName + "' den " + receiver + ". Dang cho phan hoi...");
                     break;
                 }
