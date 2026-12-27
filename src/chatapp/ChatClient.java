@@ -3,11 +3,12 @@ package chatapp;
 import java.io.*;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Xu ly ket noi TCP Control/Data va truyen file theo khoi 64 KB.
- * Phien ban Dot 1 (v1.0-mvp): Chua tich hop kiem tra toan ven SHA-256.
+ * Xu ly ket noi TCP Control/Data, truyen file theo khoi 64 KB va xac thuc SHA-256 single-pass.
+ * Phien ban Dot 2 (v2.0-final): Hoan thien tich hop SHA-256.
  * @author Phan Van Thang (2280603010) - 22DTHH3 (Nhom 02)
  */
 public class ChatClient {
@@ -15,7 +16,7 @@ public class ChatClient {
         void onMessageReceived(String sender, String receiver, String content);
         void onSystemMessage(String message);
         void onUserListUpdated(String[] users);
-        void onFileOffer(String sender, String fileName, long fileSize, String transferId);
+        void onFileOffer(String sender, String fileName, long fileSize, String transferId, String expectedSha256);
         void onTransferProgress(String label, int percent);
         void onDisconnected(String reason);
     }
@@ -80,19 +81,47 @@ public class ChatClient {
             listener.onSystemMessage("File khong ton tai hoac khong hop le.");
             return;
         }
-        pendingFiles.put(receiver + "|" + file.getName(), file);
-        out.println("FILE_REQ|" + receiver + "|" + file.getName() + "|" + file.length());
+        new Thread(() -> {
+            try {
+                listener.onSystemMessage("Dang tinh ma SHA-256 cho file '" + file.getName() + "'...");
+                String sha256 = calculateSHA256(file);
+                pendingFiles.put(receiver + "|" + file.getName(), file);
+                out.println("FILE_REQ|" + receiver + "|" + file.getName() + "|" + file.length() + "|" + sha256);
+            } catch (Exception e) {
+                listener.onSystemMessage("Loi tinh SHA-256: " + e.getMessage());
+            }
+        }).start();
     }
 
     public void rejectFile(String sender, String transferId) {
         out.println("FILE_REJECT|" + sender + "|" + transferId);
     }
 
-    public void acceptFile(String sender, String transferId, long fileSize, File saveFile) {
+    public void acceptFile(String sender, String transferId, long fileSize, String expectedSha256, File saveFile) {
         // Mo luong rieng ket noi cong Data (5001) de nhan file
-        new Thread(() -> receiveFileOverDataChannel(transferId, fileSize, saveFile)).start();
+        new Thread(() -> receiveFileOverDataChannel(transferId, fileSize, expectedSha256, saveFile)).start();
         // Bao cho Server biet da san sang nhan
         out.println("FILE_ACCEPT|" + sender + "|" + transferId);
+    }
+
+    public static String calculateSHA256(File file) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (FileInputStream fis = new FileInputStream(file)) {
+            byte[] buffer = new byte[65536];
+            int bytesRead;
+            while ((bytesRead = fis.read(buffer)) != -1) {
+                digest.update(buffer, 0, bytesRead);
+            }
+        }
+        return bytesToHex(digest.digest());
+    }
+
+    private static String bytesToHex(byte[] hash) {
+        StringBuilder sb = new StringBuilder(hash.length * 2);
+        for (byte b : hash) {
+            sb.append(String.format("%02x", b));
+        }
+        return sb.toString();
     }
 
     private void startControlListener() {
@@ -112,7 +141,7 @@ public class ChatClient {
     }
 
     private void processServerMessage(String line) {
-        String[] parts = line.split("\\|", 5);
+        String[] parts = line.split("\\|", 6);
         String cmd = parts[0];
 
         switch (cmd) {
@@ -133,11 +162,11 @@ public class ChatClient {
                 }
                 break;
             case "FILE_OFFER":
-                // FILE_OFFER|sender|fileName|fileSize|transferId
-                if (parts.length == 5) {
+                // FILE_OFFER|sender|fileName|fileSize|transferId|sha256
+                if (parts.length == 6) {
                     try {
                         long fileSize = Long.parseLong(parts[3]);
-                        listener.onFileOffer(parts[1], parts[2], fileSize, parts[4]);
+                        listener.onFileOffer(parts[1], parts[2], fileSize, parts[4], parts[5]);
                     } catch (NumberFormatException ignored) {}
                 }
                 break;
@@ -191,7 +220,7 @@ public class ChatClient {
         }
     }
 
-    private void receiveFileOverDataChannel(String transferId, long fileSize, File saveFile) {
+    private void receiveFileOverDataChannel(String transferId, long fileSize, String expectedSha256, File saveFile) {
         try (Socket dataSocket = new Socket(host, dataPort);
              DataOutputStream dos = new DataOutputStream(dataSocket.getOutputStream());
              InputStream inStream = dataSocket.getInputStream();
@@ -200,6 +229,7 @@ public class ChatClient {
             dos.writeUTF("RECEIVER|" + transferId);
             dos.flush();
 
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
             byte[] buffer = new byte[65536];
             long totalReceived = 0;
 
@@ -211,21 +241,28 @@ public class ChatClient {
                     break;
                 }
                 fos.write(buffer, 0, bytesRead);
+                digest.update(buffer, 0, bytesRead); // Bam truc tiep tung khoi (single-pass)
                 totalReceived += bytesRead;
                 int percent = (fileSize == 0) ? 100 : (int) ((totalReceived * 100) / fileSize);
                 listener.onTransferProgress("Dang nhan: " + saveFile.getName(), percent);
             }
             fos.flush();
 
-            if (totalReceived == fileSize) {
-                listener.onTransferProgress("Hoan tat nhan: " + saveFile.getName(), 100);
-                listener.onSystemMessage("Da luu file tai: " + saveFile.getAbsolutePath());
+            String actualSha256 = bytesToHex(digest.digest());
+            String shortActual = actualSha256.substring(0, Math.min(12, actualSha256.length()));
+
+            if (totalReceived == fileSize && actualSha256.equalsIgnoreCase(expectedSha256)) {
+                listener.onTransferProgress("Hoan tat & Toan ven OK: " + saveFile.getName(), 100);
+                listener.onSystemMessage("[TOAN VEN OK] File '" + saveFile.getName()
+                        + "' khop SHA-256 (" + shortActual + "...). Da luu tai: " + saveFile.getAbsolutePath());
             } else {
-                listener.onTransferProgress("Loi nhan file: " + saveFile.getName(), 0);
+                String shortExpected = expectedSha256.substring(0, Math.min(12, expectedSha256.length()));
+                listener.onTransferProgress("Loi toan ven: " + saveFile.getName(), 0);
                 listener.onSystemMessage("[CANH BAO] File '" + saveFile.getName()
-                        + "' bi thieu du lieu (" + totalReceived + "/" + fileSize + " bytes).");
+                        + "' bi hong hoac thieu du lieu (" + totalReceived + "/" + fileSize + " bytes). "
+                        + "SHA-256 mong doi: " + shortExpected + "..., thuc te: " + shortActual + "...");
             }
-        } catch (IOException e) {
+        } catch (Exception e) {
             listener.onSystemMessage("Loi khi nhan file: " + e.getMessage());
         }
     }

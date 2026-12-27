@@ -5,8 +5,8 @@ import java.awt.*;
 import java.io.File;
 
 /**
- * Giao dien Java Swing cho ung dung Chat va Truyen file 1-1 (Dual-Channel).
- * Phien ban Dot 1 (v1.0-mvp): Chua tich hop kiem tra toan ven SHA-256.
+ * Giao dien Java Swing cho ung dung Chat va Truyen file 1-1 (Dual-Channel + SHA-256).
+ * Phien ban Dot 2 (v2.0-final): Hoan thien tich hop SHA-256.
  * @author Phan Van Thang (2280603010) - 22DTHH3 (Nhom 02)
  */
 public class ClientGUI extends JFrame implements ChatClient.ClientListener {
@@ -28,7 +28,7 @@ public class ClientGUI extends JFrame implements ChatClient.ClientListener {
     }
 
     private void initUI() {
-        setTitle("Chat & Truyen File 1-1 (Dual-Channel - v1.0)");
+        setTitle("Chat & Truyen File 1-1 (Dual-Channel + SHA-256)");
         setSize(760, 520);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setLocationRelativeTo(null);
@@ -134,6 +134,13 @@ public class ClientGUI extends JFrame implements ChatClient.ClientListener {
         }
     }
 
+    private String formatFileSize(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) return String.format("%.2f KB", bytes / 1024.0);
+        if (bytes < 1024L * 1024L * 1024L) return String.format("%.2f MB", bytes / (1024.0 * 1024.0));
+        return String.format("%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0));
+    }
+
     private void appendLog(String text) {
         SwingUtilities.invokeLater(() -> {
             chatArea.append(text + "\n");
@@ -175,12 +182,15 @@ public class ClientGUI extends JFrame implements ChatClient.ClientListener {
     }
 
     @Override
-    public void onFileOffer(String sender, String fileName, long fileSize, String transferId) {
+    public void onFileOffer(String sender, String fileName, long fileSize, String transferId, String expectedSha256) {
         SwingUtilities.invokeLater(() -> {
-            String sizeStr = String.format("%.2f MB", fileSize / (1024.0 * 1024.0));
+            String shortHash = expectedSha256.substring(0, Math.min(16, expectedSha256.length()));
             int choice = JOptionPane.showConfirmDialog(
                     this,
-                    sender + " muon gui file:\n- Ten: " + fileName + "\n- Dung luong: " + sizeStr + "\nBan co dong y nhan?",
+                    sender + " muon gui file:\n- Ten: " + fileName
+                            + "\n- Dung luong: " + formatFileSize(fileSize)
+                            + "\n- SHA-256: " + shortHash + "..."
+                            + "\nBan co dong y nhan?",
                     "Yeu cau nhan file 1-1",
                     JOptionPane.YES_NO_OPTION
             );
@@ -189,7 +199,7 @@ public class ClientGUI extends JFrame implements ChatClient.ClientListener {
                 JFileChooser saver = new JFileChooser();
                 saver.setSelectedFile(new File(fileName));
                 if (saver.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
-                    client.acceptFile(sender, transferId, fileSize, saver.getSelectedFile());
+                    client.acceptFile(sender, transferId, fileSize, expectedSha256, saver.getSelectedFile());
                 } else {
                     client.rejectFile(sender, transferId);
                 }
