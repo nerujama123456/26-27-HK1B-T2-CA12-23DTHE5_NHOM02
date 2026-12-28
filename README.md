@@ -2,7 +2,7 @@
 
 Đồ án học phần **Lập Trình Mạng Máy Tính** — Trường Đại học Công nghệ TP.HCM (**HUTECH**)  
 - **Mã lớp học phần (Google Classroom):** `26-27-HK1B-T2-CA12-23DTHE5`
-- **Lớp sinh hoạt:** `22DTHH3`
+- **Lớp sinh hoạt:** `22DTHE5'
 - **Mã nhóm:** `NHOM02`
 - **Mã đề tài:** `IV` — Chatting, Instant Messaging
 - **Giảng viên hướng dẫn:** ThS. Nguyễn Lê Văn
